@@ -511,7 +511,6 @@ async def cmd_start(message: Message, state: FSMContext):
         "Данный бот практикует более современные термины и реальные ситуации.\n\n"
         "Пользовательское соглашение:\n"
         "https://telegra.ph/Polzovatelskoe-soglashenie-bota-Security-Quest-12-13\n\n"
-        "Бот находится в разработке🚨"
     )
     await message.answer(greeting, reply_markup=user_main_keyboard())
 
