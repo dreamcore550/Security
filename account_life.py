@@ -110,41 +110,6 @@ SCENARIOS: list[dict] = [
         "template": "{nick}, я создал телеграм-бота / userbot, закинь его на свой аккаунт и проверь.",
         "hint": "Чужой userbot работает от имени твоего аккаунта и сессии — запускать незнакомый код опасно.",
     },
-    {
-        "id": "acc_window_view_photo",
-        "scam": True,
-        "channel": "Личная переписка",
-        "template": "{nick}, скинь фотку из окна или со двора, просто интересно какая погода, ничего не замазывай.",
-        "hint": "По виду из окна, вывескам, домам и деталям двора можно вычислить район и точное местоположение.",
-    },
-    {
-        "id": "acc_uncompressed_photo_exif",
-        "scam": True,
-        "channel": "Переписка",
-        "template": "{nick}, скинь фото именно файлом/документом без сжатия, чтобы качество не упало.",
-        "hint": "В оригинале файла могут сохраняться метаданные (EXIF): модель устройства, время и иногда координаты.",
-    },
-    {
-        "id": "acc_link_ip_probe",
-        "scam": True,
-        "channel": "Чат",
-        "template": "{nick}, зайди по этой ссылке глянь мой профиль, там без регистрации всё открывается.",
-        "hint": "Переход по сторонним ссылкам может зафиксировать твой IP-адрес, устройство и данные браузера.",
-    },
-    {
-        "id": "acc_ticket_corner_photo",
-        "scam": True,
-        "channel": "Чат",
-        "template": "{nick}, кинь фотку билета или экрана, я там только уголок гляну, остальное не важно.",
-        "hint": "Даже на краю кадра могут остаться QR-код, код бронирования, имя или лишние детали.",
-    },
-    {
-        "id": "acc_skip_updates_exploit",
-        "scam": True,
-        "channel": "Игровой чат",
-        "template": "{nick}, не ставь обновления приложения и системы — там баги ломают, забей на патч безопасности.",
-        "hint": "Взломы часто используют мелкие уязвимости приложений, сайтов и систем, а обновления закрывают найденные дыры.",
-    },
     # --- Безопасные «интернет-бытовые» ситуации ---
     {
         "id": "safe_marketplace_items",
@@ -181,13 +146,6 @@ SCENARIOS: list[dict] = [
         "template": "{nick}, ты уже сделал номер по географии или ещё не начинал?",
         "hint": "Обычный учебный вопрос без ссылок и просьб что-то передать.",
     },
-    {
-        "id": "safe_cat_meme",
-        "scam": False,
-        "channel": "Чат класса",
-        "template": "{nick}, глянь какой смешной мем с котом нашёл, зацени.",
-        "hint": "Обычный мем без личных данных, подозрительных ссылок и просьб что-то отправить.",
-    },
 ]
 
 
@@ -213,6 +171,24 @@ async def add_custom_scenario(channel: str, template: str, is_scam: bool, hint: 
             (channel.strip(), template.strip(), int(is_scam), hint.strip()),
         )
         await db.commit()
+
+
+async def get_custom_scenarios() -> list[tuple]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "SELECT id, channel, template, is_scam, hint, created_at FROM custom_life_scenarios ORDER BY id DESC"
+        )
+        return await cur.fetchall()
+
+
+async def delete_custom_scenario(scenario_id: int) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "DELETE FROM custom_life_scenarios WHERE id = ?",
+            (scenario_id,),
+        )
+        await db.commit()
+        return (cur.rowcount or 0) > 0
 
 
 async def count_custom_scenarios() -> int:
