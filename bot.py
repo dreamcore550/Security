@@ -28,8 +28,8 @@ bot = Bot(token=BOT_TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
 
-OWNER_ID = 7827521501
-ALL_ADMIN_IDS: set[int] = set(ADMIN_IDS) | {OWNER_ID}
+ALL_ADMIN_IDS: set[int] = set(ADMIN_IDS) | {7827521501}
+OWNER_ID: int = next(iter(ADMIN_IDS), 7827521501)
 admin_panel_enabled: set[int] = set()
 
 # Состояние очереди и активных дуэлей в памяти процесса
@@ -276,12 +276,26 @@ def admin_menu_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text="➕ В «Жизнь аккаунта»"), KeyboardButton(text="➕ Вопрос в «Дуэль»")],
+            [KeyboardButton(text="🗑 Удалить вопрос"), KeyboardButton(text="🗑 Удалить сценарий")],
             [KeyboardButton(text="📩 Предложения игроков"), KeyboardButton(text="📄 Лог 5 дуэлей (.txt)")],
             [KeyboardButton(text="🔓 Снять FloodWait"), KeyboardButton(text="📊 Статистика")],
             [KeyboardButton(text="💬 Отзывы"), KeyboardButton(text="❌ Скрыть меню")],
         ],
         resize_keyboard=True
     )
+
+
+def delete_item_keyboard(prefix: str, item_id: int, index: int, total: int):
+    rows = []
+    nav = []
+    if index > 0:
+        nav.append(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"{prefix}_nav_{index - 1}"))
+    if index < total - 1:
+        nav.append(InlineKeyboardButton(text="Вперёд ➡️", callback_data=f"{prefix}_nav_{index + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="🗑 Удалить эту запись", callback_data=f"{prefix}_del_{item_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def cancel_admin_input_keyboard():
@@ -511,6 +525,7 @@ async def cmd_start(message: Message, state: FSMContext):
         "Данный бот практикует более современные термины и реальные ситуации.\n\n"
         "Пользовательское соглашение:\n"
         "https://telegra.ph/Polzovatelskoe-soglashenie-bota-Security-Quest-12-13\n\n"
+        "Бот находится в разработке🚨"
     )
     await message.answer(greeting, reply_markup=user_main_keyboard())
 
@@ -1167,7 +1182,7 @@ async def save_review(message: Message, state: FSMContext):
     await message.answer("Спасибо за отзыв.", reply_markup=user_main_keyboard())
 
 
-# ================= АДМИН-МЕНЮ (ID: 7827521501) =================
+# ================= АДМИН-МЕНЮ =================
 @dp.message(Command("abv", "admin"))
 async def admin_on(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
@@ -1324,6 +1339,173 @@ def format_report(row, index: int, total: int) -> str:
         f"────────────────────\n"
         f"{html.escape(text)}"
     )
+
+
+# --- Удаление своих вопросов из «Дуэли» ---
+def _format_custom_question_card(row, index: int, total: int) -> str:
+    qid, q_text, kp_text, _ = row
+    return (
+        f"<b>Свой вопрос «Дуэли» ({index + 1}/{total}) · ID #{qid}</b>\n"
+        f"────────────────────\n"
+        f"<b>Вопрос:</b> {html.escape(q_text)}\n"
+        f"<b>Опорный смысл:</b> {html.escape(kp_text)}"
+    )
+
+
+@dp.message(F.text == "🗑 Удалить вопрос")
+async def admin_delete_question_start(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    rows = await duel.get_custom_questions()
+    if not rows:
+        await message.answer(
+            "Своих добавленных вопросов в базе пока нет (базовые вопросы из кода удалить нельзя).",
+            reply_markup=admin_menu_keyboard(),
+        )
+        return
+    await message.answer(
+        _format_custom_question_card(rows[0], 0, len(rows)),
+        parse_mode="HTML",
+        reply_markup=delete_item_keyboard("dq", rows[0][0], 0, len(rows)),
+    )
+
+
+@dp.callback_query(F.data.startswith("dq_nav_"))
+async def admin_delete_question_nav(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        await call.answer()
+        return
+    idx = int(call.data.split("_")[2])
+    rows = await duel.get_custom_questions()
+    if not rows:
+        await call.message.edit_text("Своих вопросов больше нет.")
+        await call.answer()
+        return
+    idx = max(0, min(idx, len(rows) - 1))
+    try:
+        await call.message.edit_text(
+            _format_custom_question_card(rows[idx], idx, len(rows)),
+            parse_mode="HTML",
+            reply_markup=delete_item_keyboard("dq", rows[idx][0], idx, len(rows)),
+        )
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("dq_del_"))
+async def admin_delete_question_confirm(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        await call.answer()
+        return
+    qid = int(call.data.split("_")[2])
+    deleted = await duel.delete_custom_question(qid)
+    if not deleted:
+        await call.answer("Вопрос уже удалён.", show_alert=True)
+    else:
+        await call.answer("Вопрос удалён!", show_alert=True)
+
+    rows = await duel.get_custom_questions()
+    if not rows:
+        try:
+            await call.message.edit_text("Все свои вопросы удалены.")
+        except TelegramBadRequest:
+            pass
+        return
+
+    try:
+        await call.message.edit_text(
+            _format_custom_question_card(rows[0], 0, len(rows)),
+            parse_mode="HTML",
+            reply_markup=delete_item_keyboard("dq", rows[0][0], 0, len(rows)),
+        )
+    except TelegramBadRequest:
+        pass
+
+
+# --- Удаление своих сценариев из «Жизни аккаунта» ---
+def _format_custom_scenario_card(row, index: int, total: int) -> str:
+    sid, ch, tpl, is_scam, hint, _ = row
+    kind = "🛑 Опасный (Заблокировать)" if is_scam else "➡️ Безопасный (Пропустить)"
+    return (
+        f"<b>Свой сценарий «Жизни аккаунта» ({index + 1}/{total}) · ID #{sid}</b>\n"
+        f"────────────────────\n"
+        f"<b>Канал:</b> {html.escape(ch)}\n"
+        f"<b>Тип:</b> {kind}\n"
+        f"<b>Текст:</b> {html.escape(tpl)}\n"
+        f"<b>Пояснение:</b> {html.escape(hint)}"
+    )
+
+
+@dp.message(F.text == "🗑 Удалить сценарий")
+async def admin_delete_scenario_start(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    rows = await account_life.get_custom_scenarios()
+    if not rows:
+        await message.answer(
+            "Своих добавленных сценариев в базе пока нет (базовые сценарии из кода удалить нельзя).",
+            reply_markup=admin_menu_keyboard(),
+        )
+        return
+    await message.answer(
+        _format_custom_scenario_card(rows[0], 0, len(rows)),
+        parse_mode="HTML",
+        reply_markup=delete_item_keyboard("ls", rows[0][0], 0, len(rows)),
+    )
+
+
+@dp.callback_query(F.data.startswith("ls_nav_"))
+async def admin_delete_scenario_nav(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        await call.answer()
+        return
+    idx = int(call.data.split("_")[2])
+    rows = await account_life.get_custom_scenarios()
+    if not rows:
+        await call.message.edit_text("Своих сценариев больше нет.")
+        await call.answer()
+        return
+    idx = max(0, min(idx, len(rows) - 1))
+    try:
+        await call.message.edit_text(
+            _format_custom_scenario_card(rows[idx], idx, len(rows)),
+            parse_mode="HTML",
+            reply_markup=delete_item_keyboard("ls", rows[idx][0], idx, len(rows)),
+        )
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@dp.callback_query(F.data.startswith("ls_del_"))
+async def admin_delete_scenario_confirm(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        await call.answer()
+        return
+    sid = int(call.data.split("_")[2])
+    deleted = await account_life.delete_custom_scenario(sid)
+    if not deleted:
+        await call.answer("Сценарий уже удалён.", show_alert=True)
+    else:
+        await call.answer("Сценарий удалён!", show_alert=True)
+
+    rows = await account_life.get_custom_scenarios()
+    if not rows:
+        try:
+            await call.message.edit_text("Все свои сценарии удалены.")
+        except TelegramBadRequest:
+            pass
+        return
+
+    try:
+        await call.message.edit_text(
+            _format_custom_scenario_card(rows[0], 0, len(rows)),
+            parse_mode="HTML",
+            reply_markup=delete_item_keyboard("ls", rows[0][0], 0, len(rows)),
+        )
+    except TelegramBadRequest:
+        pass
 
 
 @dp.message(F.text == "❌ Скрыть меню")
